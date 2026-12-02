@@ -180,6 +180,47 @@ vivo / iQOO 用户额外注意：
 
 ---
 
+## 录教程：脚本运行期间怎么录屏
+
+脚本的 `images.captureScreen()` 用 **MediaProjection**，系统录屏用同一个东西，Android 只允许一个会话——所以**脚本一开，系统录屏就废**。
+
+**绕开办法**：用 `adb shell screenrecord`，它走 **SurfaceFlinger** 抓帧，不碰 MediaProjection，可以和脚本同时跑。
+
+### tools/record.ps1
+
+```powershell
+# 录 3 分钟（默认，screenrecord 单段上限）
+.\record.ps1
+
+# 录 5 分钟，自动分段
+.\record.ps1 -Seconds 300
+
+# 更高画质
+.\record.ps1 -BitRate 20000000
+
+# 提前结束（另开一个窗口执行）
+.\record.ps1 -Stop
+```
+
+录完自动拉回 `D:\AI\录像\`（可用 `-OutDir` 改）。
+
+### 使用顺序
+
+1. **先开录制**：`.\record.ps1 -Seconds 300`
+2. **再操作手机**：打开游戏 → 启动脚本，全程都能录到
+3. 录完文件在 `D:\AI\录像\`
+
+### 注意事项
+
+- **分段的合并**：超过 180 秒会切成多段，脚本会生成 `concat.txt`。装好 ffmpeg 后执行：
+  ```
+  ffmpeg -f concat -safe 0 -i concat.txt -c copy 完整录像.mp4
+  ```
+- **不录音**：`screenrecord` 只录画面。要配音得后期加。
+- **验证有效**：实测录制 15 秒输出 4.48 MB（约 2.51 Mbps）的有效 MP4。
+
+---
+
 ## 技术说明
 
 - 基于 AutoJs6 6.8.0 打包
