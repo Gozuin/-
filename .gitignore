@@ -1,0 +1,22 @@
+# APK 是发布产物，需要随仓库分发，不忽略
+# 只忽略开发临时文件
+
+# 构建中间产物
+build/
+*.unsigned.apk
+*.apk.idsig
+
+# 日志
+logs/
+*.log
+
+# 系统文件
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# 临时文件
+*.tmp
+*.bak
+_*.png
+_*.js
