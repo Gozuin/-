@@ -1,0 +1,186 @@
+package com.gozuin.maze
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.widget.Toast
+import android.widget.ArrayAdapter
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.gozuin.maze.accessibility.ClickAccessibilityService
+import com.gozuin.maze.data.AppSettings
+import com.gozuin.maze.databinding.ActivityMainBinding
+import com.gozuin.maze.service.AutomationService
+import com.gozuin.maze.util.AutomationLog
+import kotlinx.coroutines.launch
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var binding: ActivityMainBinding
+    private val projectionManager by lazy {
+        getSystemService(MediaProjectionManager::class.java)
+    }
+
+    private val projectionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == RESULT_OK && data != null) {
+            AutomationLog.add("截图授权成功，准备打开游戏")
+            openGame()
+            Handler(Looper.getMainLooper()).postDelayed({
+                AutomationService.start(this, result.resultCode, data)
+            }, 1_500)
+        } else {
+            AutomationLog.add("截图授权取消")
+            Toast.makeText(this, "未授权屏幕截图", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        AutomationLog.add(if (granted) "通知权限已开启" else "通知权限被拒绝，仍可运行")
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        binding.btnStart.setOnClickListener { startFlow() }
+        binding.btnStop.setOnClickListener {
+            AutomationService.stop(this)
+            AutomationLog.add("已请求停止")
+        }
+        binding.btnAccessibility.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        binding.btnGame.setOnClickListener { openGame() }
+        binding.btnSaveSettings.setOnClickListener { saveSettings() }
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                AutomationLog.lines.collect { lines ->
+                    binding.txtLog.text = lines.takeLast(80).joinToString("\n")
+                    binding.txtStatus.text = buildStatus()
+                }
+            }
+        }
+        setupSettings()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        binding.txtStatus.text = buildStatus()
+    }
+
+    private fun startFlow() {
+        if (!isAccessibilityEnabled()) {
+            Toast.makeText(this, "请先开启无障碍点击服务", Toast.LENGTH_SHORT).show()
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            return
+        }
+        val captureIntent = projectionManager.createScreenCaptureIntent()
+        projectionLauncher.launch(captureIntent)
+    }
+
+    private fun openGame() {
+        val launchIntent = packageManager.getLaunchIntentForPackage(GAME_PACKAGE)
+        if (launchIntent == null) {
+            Toast.makeText(this, "未安装游戏 $GAME_PACKAGE", Toast.LENGTH_LONG).show()
+            AutomationLog.add("未找到游戏包 $GAME_PACKAGE")
+        } else {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(launchIntent)
+        }
+    }
+
+    private fun setupSettings() {
+        val targetLabels = listOf("（不选择）") + AppSettings.targets.map { it.label }
+        val targetAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            targetLabels
+        )
+        listOf(binding.spinnerTarget1, binding.spinnerTarget2, binding.spinnerTarget3).forEach {
+            it.adapter = targetAdapter
+        }
+
+        val modeAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            listOf("循环刷取（回退上一难度）", "自动推关")
+        )
+        binding.spinnerMode.adapter = modeAdapter
+        binding.spinnerMode.setSelection(
+            if (AppSettings.mode(this) == AppSettings.MODE_PUSH) 1 else 0
+        )
+
+        val selected = AppSettings.selectedIds(this)
+        val spinners = listOf(binding.spinnerTarget1, binding.spinnerTarget2, binding.spinnerTarget3)
+        spinners.forEachIndexed { index, spinner ->
+            val position = AppSettings.targets.indexOfFirst { it.id == selected.getOrElse(index) { "" } }
+            spinner.setSelection(if (position >= 0) position + 1 else 0)
+        }
+    }
+
+    private fun saveSettings() {
+        val ids = listOf(
+            binding.spinnerTarget1.selectedItemPosition,
+            binding.spinnerTarget2.selectedItemPosition,
+            binding.spinnerTarget3.selectedItemPosition
+        ).map { position ->
+            if (position <= 0) "" else AppSettings.targets[position - 1].id
+        }
+        AppSettings.saveSelectedIds(this, ids)
+        AppSettings.saveMode(
+            this,
+            if (binding.spinnerMode.selectedItemPosition == 1) {
+                AppSettings.MODE_PUSH
+            } else {
+                AppSettings.MODE_LOOP
+            }
+        )
+        Toast.makeText(this, "设置已保存", Toast.LENGTH_SHORT).show()
+        AutomationLog.add("设置已保存: ${ids.joinToString()}")
+    }
+
+    private fun buildStatus(): String {
+        val a11y = if (isAccessibilityEnabled()) "无障碍已开启" else "无障碍未开启"
+        val service = if (ClickAccessibilityService.instance != null) "点击服务已连接" else "点击服务未连接"
+        return "$a11y · $service\n游戏包: $GAME_PACKAGE"
+    }
+
+    private fun isAccessibilityEnabled(): Boolean {
+        if (ClickAccessibilityService.instance != null) return true
+        val expected = "$packageName/${ClickAccessibilityService::class.java.name}"
+        val enabled = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+    }
+
+    private companion object {
+        const val GAME_PACKAGE = "com.erolabs.kms.muvluvgg"
+    }
+}
+
