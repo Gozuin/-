@@ -33,7 +33,6 @@ class MainLoop(
     private val enhancement = EnhancementAssistant(appContext, frameStore, ocrService, repository)
     private val mainline = MainlineLoop(appContext, repository, ocrService, battleSignal)
     private val random = Random(System.currentTimeMillis())
-    private var rollbackPending = true
     private var lastProgressAt = System.currentTimeMillis()
     private var lastActionAt = 0L
     private var lastActionKey = ""
@@ -131,7 +130,6 @@ class MainLoop(
             if (enhancement.detect(matcher)) {
                 enhancement.run()
                 battleSignal.disarm()
-                rollbackPending = true
                 return true
             }
 
@@ -155,18 +153,6 @@ class MainLoop(
 
             val prepare = matcher.find("buttons/real_zhunbei", 0.86)
             if (prepare != null) {
-                if (rollbackPending && AppSettings.mode(appContext) == AppSettings.MODE_LOOP) {
-                    val arrow = matcher.find("buttons/real_arrow_left", 0.82)
-                    if (arrow != null) {
-                        guardedClick("difficulty-back", arrow)
-                        AutomationLog.add("循环模式：点击左箭头退回上一级")
-                        rollbackPending = false
-                        delay(1_300)
-                        return true
-                    }
-                    AutomationLog.add("未找到左箭头，直接开始探索")
-                    rollbackPending = false
-                }
                 if (guardedClick("prepare", prepare)) {
                     battleSignal.arm()
                     delay(1_200)
@@ -352,7 +338,8 @@ class MainLoop(
                     "cards/P4_18_xiyali", "cards/P4_19_shengmingbao", "cards/P4_20_shengmingzhi",
                     "cards/P4_21_jingmian", "cards/P4_22_haer", "cards/RELIC_01_maichong",
                     "cards/RELIC_02_baolie", "cards/RELIC_03_lieyan",
-                    "cards/RELIC_04_shanghaijianmian"
+                    "cards/RELIC_04_shanghaijianmian", "cards/P4_23_jixianfengbao",
+                    "cards/P4_24_juntuanzhihun", "cards/P4_25_xukonghujia"
                 )
             )
         )
@@ -376,7 +363,7 @@ class MainLoop(
                 listOf(
                     "三位一体", "装甲齿轮", "丰收", "下压力", "生命爆发",
                     "生命之力", "镜面反射", "哈尔护盾", "脉冲", "爆裂",
-                    "烈焰地狱", "伤害减免"
+                    "烈焰地狱", "伤害减免", "极限风暴", "军团之魂", "虚空护甲"
                 )
             )
         )

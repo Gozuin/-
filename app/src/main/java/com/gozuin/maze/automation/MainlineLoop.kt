@@ -21,6 +21,10 @@ class MainlineLoop(
 ) {
     private var lastActionKey = ""
     private var lastActionAt = 0L
+    private var storySessionActive = false
+    private var fastForwardAttempted = false
+    private var nextPinkChoiceAt = 0L
+    private var lastDebugAt = 0L
 
     suspend fun step(bitmap: Bitmap): Boolean {
         val matcher = TemplateMatcher(bitmap, repository, scanScale = 0.5f)
@@ -30,6 +34,44 @@ class MainlineLoop(
 
             val storyButton = matcher.find("mainline/btn_story", 0.84, bottomRight)
             val startButton = matcher.find("mainline/btn_start", 0.84, bottomRight)
+            val mainlineText = if (storyButton == null && startButton == null) {
+                ocrService.findAny(
+                    bitmap,
+                    listOf("播放剧情", "开始关卡"),
+                    bottomRight
+                )
+            } else {
+                null
+            }
+            val redMainButton = if (
+                storyButton == null && startButton == null && mainlineText == null
+            ) {
+                findRedButtonCenter(bitmap)
+            } else {
+                null
+            }
+            val onMainlineScreen =
+                storyButton != null || startButton != null || mainlineText != null || redMainButton != null
+            if (onMainlineScreen) {
+                storySessionActive = false
+                fastForwardAttempted = false
+                nextPinkChoiceAt = 0L
+            } else if (storySessionActive &&
+                fastForwardAttempted &&
+                System.currentTimeMillis() >= nextPinkChoiceAt
+            ) {
+                val directChoice = findPinkChoicePoints(bitmap).firstOrNull()
+                if (directChoice != null &&
+                    guard("story-choice-direct-${directChoice.second / 30}")
+                ) {
+                    ActionExecutor.clickRaw(directChoice.first, directChoice.second, "剧情粉色选项")
+                    AutomationLog.add("点击剧情粉色选项 (${directChoice.first},${directChoice.second})")
+                    nextPinkChoiceAt = System.currentTimeMillis() + 5_000
+                    delay(700)
+                    return true
+                }
+            }
+
             val nextButton = matcher.find("mainline/btn_next", 0.84, bottomRight)
             val sortieButton = matcher.find("mainline/btn_sortie", 0.84, bottomRight)
             val rewardOk = matcher.find(
@@ -39,18 +81,13 @@ class MainlineLoop(
             )
             val flashClose = matcher.find("mainline/flash_close", 0.82, topRight)
             val storyExpand = matcher.find("mainline/story_expand", 0.80, topRight)
-            val fastForwardRed = matcher.find("mainline/story_ff_red", 0.80, topRight)
-            val fastForwardWhite = if (fastForwardRed == null) {
-                matcher.find("mainline/story_ff_white", 0.80, topRight)
-            } else {
-                null
+            val fastForward = matcher.find("mainline/story_ff_white", 0.80, topRight)
+            val fastForwardActive = fastForward != null &&
+                isFastForwardActive(bitmap, fastForward)
+            if (storySessionActive && fastForwardActive) {
+                fastForwardAttempted = true
             }
-            val choiceEnds = matcher.findAll(
-                "mainline/choice_end",
-                0.70,
-                3,
-                NormalizedRegion(0.45f, 0.28f, 0.55f, 0.55f)
-            )
+            val pinkChoices = findPinkChoicePoints(bitmap)
 
             val flashSale = flashClose != null && ocrService.findAny(
                 bitmap,
@@ -68,8 +105,7 @@ class MainlineLoop(
             val storyContinue = if (
                 storyButton == null && startButton == null && nextButton == null &&
                 sortieButton == null && rewardOk == null && flashClose == null &&
-                storyExpand == null && fastForwardRed == null && fastForwardWhite == null &&
-                choiceEnds.isEmpty()
+                storyExpand == null && fastForward == null
             ) {
                 ocrService.find(
                     bitmap,
@@ -87,15 +123,29 @@ class MainlineLoop(
                 nextButton = nextButton != null,
                 sortieButton = sortieButton != null,
                 storyContinue = storyContinue,
-                storyExpandButton = storyExpand != null,
-                storyFastForward = fastForwardWhite != null,
-                storyChoice = choiceEnds.isNotEmpty(),
-                startStageButton = startButton != null,
-                playStoryButton = storyButton != null
+                storyExpandButton = storySessionActive &&
+                    !fastForwardAttempted && storyExpand != null,
+                storyFastForward = storySessionActive &&
+                    !fastForwardAttempted && fastForward != null && !fastForwardActive,
+                storyChoice = false,
+                playStoryButton = storyButton != null ||
+                    mainlineText?.text?.contains("播放剧情") == true ||
+                    redMainButton != null,
+                startStageButton = startButton != null || mainlineText?.text?.contains("开始关卡") == true
             )
             val action = MainlineFlow.decide(observation)
             if (action == MainlineAction.NONE) {
-                return fastForwardRed != null
+                val now = System.currentTimeMillis()
+                if (now - lastDebugAt > 5_000) {
+                    lastDebugAt = now
+                    AutomationLog.add(
+                        "主线探测 story=${storyButton != null} start=${startButton != null} " +
+                            "red=${redMainButton != null} next=${nextButton != null} " +
+                            "sortie=${sortieButton != null} pink=${pinkChoices.size} " +
+                            "session=$storySessionActive ff=$fastForwardAttempted"
+                    )
+                }
+                return fastForwardActive
             }
 
             executeAction(action, bitmap, matcher)
@@ -140,6 +190,9 @@ class MainlineLoop(
                 if (ok != null && guard("reward-ok")) {
                     ActionExecutor.clickMatch(ok)
                     AutomationLog.add("领取剧情奖励")
+                    storySessionActive = false
+                    fastForwardAttempted = false
+                    nextPinkChoiceAt = 0L
                     delay(800)
                 }
             }
@@ -185,35 +238,49 @@ class MainlineLoop(
                 if (ff != null && guard("story-ff")) {
                     ActionExecutor.clickMatch(ff)
                     AutomationLog.add("开启剧情快进")
+                    fastForwardAttempted = true
+                    nextPinkChoiceAt = System.currentTimeMillis()
                     delay(900)
                 }
             }
-            MainlineAction.CLICK_STORY_CHOICE -> {
-                val choice = matcher.findAll(
-                    "mainline/choice_end",
-                    0.70,
-                    1,
-                    NormalizedRegion(0.45f, 0.28f, 0.55f, 0.55f)
-                ).firstOrNull()
-                if (choice != null && guard("story-choice-${choice.centerX / 40}-${choice.centerY / 40}")) {
-                    ActionExecutor.clickMatch(choice)
-                    AutomationLog.add("点击剧情选项")
-                    delay(700)
-                }
-            }
+            MainlineAction.CLICK_STORY_CHOICE -> Unit
             MainlineAction.START_STAGE -> {
                 val start = matcher.find("mainline/btn_start", 0.84, bottomRight)
-                if (start != null && guard("mainline-start")) {
-                    ActionExecutor.clickMatch(start)
+                val text = if (start == null) {
+                    ocrService.find(bitmap, "开始关卡", bottomRight)
+                } else {
+                    null
+                }
+                if ((start != null || text != null) && guard("mainline-start")) {
+                    if (start != null) ActionExecutor.clickMatch(start)
+                    else ActionExecutor.clickRaw(text!!.centerX, text.centerY, "开始关卡")
                     AutomationLog.add("主线战斗：开始关卡")
+                    storySessionActive = false
+                    fastForwardAttempted = false
+                    nextPinkChoiceAt = 0L
                     delay(1_000)
                 }
             }
             MainlineAction.PLAY_STORY -> {
                 val story = matcher.find("mainline/btn_story", 0.84, bottomRight)
-                if (story != null && guard("mainline-story")) {
-                    ActionExecutor.clickMatch(story)
+                val text = if (story == null) {
+                    ocrService.find(bitmap, "播放剧情", bottomRight)
+                } else {
+                    null
+                }
+                val redCenter = if (story == null && text == null) {
+                    findRedButtonCenter(bitmap)
+                } else {
+                    null
+                }
+                if ((story != null || text != null || redCenter != null) && guard("mainline-story")) {
+                    if (story != null) ActionExecutor.clickMatch(story)
+                    else if (text != null) ActionExecutor.clickRaw(text.centerX, text.centerY, "播放剧情")
+                    else ActionExecutor.clickRaw(redCenter!!.first, redCenter.second, "主线红色主按钮")
                     AutomationLog.add("主线剧情：播放剧情")
+                    storySessionActive = true
+                    fastForwardAttempted = false
+                    nextPinkChoiceAt = System.currentTimeMillis() + 1_000
                     delay(1_000)
                 }
             }
@@ -227,6 +294,115 @@ class MainlineLoop(
         lastActionKey = key
         lastActionAt = now
         return true
+    }
+
+    private fun isFastForwardActive(bitmap: Bitmap, match: MatchResult): Boolean {
+        var red = 0
+        var blue = 0
+        val left = match.x.coerceAtLeast(0)
+        val top = match.y.coerceAtLeast(0)
+        val right = (match.x + match.width).coerceAtMost(bitmap.width)
+        val bottom = (match.y + match.height).coerceAtMost(bitmap.height)
+        var y = top
+        while (y < bottom) {
+            var x = left
+            while (x < right) {
+                val color = bitmap.getPixel(x, y)
+                val r = android.graphics.Color.red(color)
+                val g = android.graphics.Color.green(color)
+                val b = android.graphics.Color.blue(color)
+                if (r > 150 && r > g + 25 && r > b + 20) red++
+                if (b > 150 && b > r + 25 && b > g + 5) blue++
+                x += 2
+            }
+            y += 2
+        }
+        return red > blue
+    }
+
+    private fun findPinkChoicePoints(bitmap: Bitmap): List<Pair<Int, Int>> {
+        val left = (bitmap.width * 0.90f).toInt()
+        val top = (bitmap.height * 0.30f).toInt()
+        val right = bitmap.width
+        val bottom = (bitmap.height * 0.70f).toInt()
+        val rowCounts = IntArray(bottom - top)
+        val rowMaxX = IntArray(bottom - top)
+
+        var y = top
+        while (y < bottom) {
+            var count = 0
+            var maxX = 0
+            var x = left
+            while (x < right) {
+                val color = bitmap.getPixel(x, y)
+                val r = android.graphics.Color.red(color)
+                val g = android.graphics.Color.green(color)
+                val b = android.graphics.Color.blue(color)
+                if (r > 180 && g < 165 && b in 60..205 && r > g + 45) {
+                    count++
+                    if (x > maxX) maxX = x
+                }
+                x += 4
+            }
+            rowCounts[y - top] = count
+            rowMaxX[y - top] = maxX
+            y++
+        }
+
+        val result = mutableListOf<Pair<Int, Int>>()
+        var bandStart = -1
+        for (index in rowCounts.indices) {
+            val active = rowCounts[index] >= 5
+            if (active && bandStart < 0) bandStart = index
+            if ((!active || index == rowCounts.lastIndex) && bandStart >= 0) {
+                val end = if (active) index else index - 1
+                if (end - bandStart >= 8) {
+                    val centerY = top + (bandStart + end) / 2
+                    var maxX = 0
+                    for (row in bandStart..end) maxX = maxOf(maxX, rowMaxX[row])
+                    if (maxX > left + 20) {
+                        val clickX = (bitmap.width * 0.82f).toInt()
+                            .coerceIn(left + 10, maxX - 20)
+                        result += clickX to centerY
+                    }
+                }
+                bandStart = -1
+            }
+        }
+        return result
+    }
+
+    private fun findRedButtonCenter(bitmap: Bitmap): Pair<Int, Int>? {
+        val left = (bitmap.width * 0.70f).toInt()
+        val top = (bitmap.height * 0.82f).toInt()
+        val right = bitmap.width
+        val bottom = bitmap.height
+        var minX = bitmap.width
+        var minY = bitmap.height
+        var maxX = 0
+        var maxY = 0
+        var count = 0
+        var y = top
+        while (y < bottom) {
+            var x = left
+            while (x < right) {
+                val color = bitmap.getPixel(x, y)
+                val r = android.graphics.Color.red(color)
+                val g = android.graphics.Color.green(color)
+                val b = android.graphics.Color.blue(color)
+                if (r > 190 && g < 135 && b < 205 && r > g + 55) {
+                    count++
+                    minX = minOf(minX, x)
+                    minY = minOf(minY, y)
+                    maxX = maxOf(maxX, x)
+                    maxY = maxOf(maxY, y)
+                }
+                x += 3
+            }
+            y += 3
+        }
+        if (count < 80 || maxX - minX < 100 || maxY - minY < 20) return null
+        return ((minX + maxX) / 2) to ((minY + maxY) / 2)
     }
 }
 

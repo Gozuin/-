@@ -15,6 +15,7 @@ object AutomationLog {
     @Synchronized
     fun add(message: String) {
         val line = "[${formatter.format(Date())}] $message"
+        android.util.Log.i("MazeAutomation", line)
         mutableLines.value = (mutableLines.value + line).takeLast(MAX_LINES)
     }
 

@@ -10,9 +10,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.View
+import android.view.WindowManager
+import android.widget.AdapterView
 import android.widget.Toast
 import android.widget.ArrayAdapter
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -69,6 +73,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnGame.setOnClickListener { openGame() }
         binding.btnSaveSettings.setOnClickListener { saveSettings() }
+        binding.btnResolution.setOnClickListener { showResolutionDialog() }
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -146,6 +151,25 @@ class MainActivity : AppCompatActivity() {
         binding.spinnerModule.setSelection(
             if (AppSettings.module(this) == AppSettings.MODULE_MAINLINE) 1 else 0
         )
+        binding.spinnerModule.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: AdapterView<*>?,
+                view: View?,
+                position: Int,
+                id: Long
+            ) {
+                val module = if (position == 1) {
+                    AppSettings.MODULE_MAINLINE
+                } else {
+                    AppSettings.MODULE_MAZE
+                }
+                AppSettings.saveModule(this@MainActivity, module)
+                updateModuleSettings(module)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        updateModuleSettings(AppSettings.module(this))
 
         val selected = AppSettings.selectedIds(this)
         val spinners = listOf(binding.spinnerTarget1, binding.spinnerTarget2, binding.spinnerTarget3)
@@ -182,6 +206,32 @@ class MainActivity : AppCompatActivity() {
         )
         Toast.makeText(this, "设置已保存", Toast.LENGTH_SHORT).show()
         AutomationLog.add("设置已保存: ${ids.joinToString()}")
+    }
+
+    private fun updateModuleSettings(module: String) {
+        binding.mazeSettings.visibility =
+            if (module == AppSettings.MODULE_MAINLINE) View.GONE else View.VISIBLE
+    }
+
+    private fun showResolutionDialog() {
+        val bounds = getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+        val current = "${bounds.width()} × ${bounds.height()}"
+        val landscape = "${maxOf(bounds.width(), bounds.height())} × ${minOf(bounds.width(), bounds.height())}"
+        AlertDialog.Builder(this)
+            .setTitle("屏幕分辨率")
+            .setMessage(
+                "当前窗口：$current\n当前横向：$landscape\n脚本需要：2400 × 1080\n\n" +
+                    "App 无系统权限直接修改分辨率，可从这里跳转到显示设置。"
+            )
+            .setPositiveButton("打开显示设置") { _, _ ->
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+                }.onFailure {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+            }
+            .setNegativeButton("关闭", null)
+            .show()
     }
 
     private fun buildStatus(): String {
