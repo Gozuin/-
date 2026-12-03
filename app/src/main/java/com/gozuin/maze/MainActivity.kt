@@ -238,7 +238,10 @@ class MainActivity : AppCompatActivity() {
         val a11y = if (isAccessibilityEnabled()) "无障碍已开启" else "无障碍未开启"
         val service = if (ClickAccessibilityService.instance != null) "点击服务已连接" else "点击服务未连接"
         val gamePackage = GamePackageResolver.findLaunchablePackage(this) ?: "未找到"
-        return "$a11y · $service\n游戏包: $gamePackage"
+        val version = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrDefault("unknown")
+        return "$a11y · $service\n游戏包: $gamePackage\n版本: $version"
     }
 
     private fun isAccessibilityEnabled(): Boolean {

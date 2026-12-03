@@ -2,6 +2,7 @@ package com.gozuin.maze.automation
 
 import android.content.Context
 import android.graphics.Bitmap
+import com.gozuin.maze.accessibility.ClickAccessibilityService
 import com.gozuin.maze.capture.FrameStore
 import com.gozuin.maze.data.AppSettings
 import com.gozuin.maze.domain.CardMatch
@@ -45,6 +46,15 @@ class MainLoop(
         while (coroutineContext.isActive) {
             if (isPaused()) {
                 delay(250)
+                continue
+            }
+            val foregroundPackage = ClickAccessibilityService.instance?.activePackageName()
+            if (foregroundPackage == null ||
+                foregroundPackage == appContext.packageName ||
+                foregroundPackage == "android" ||
+                foregroundPackage == "com.android.systemui"
+            ) {
+                delay(300)
                 continue
             }
             val bitmap = frameStore.copyLatest()

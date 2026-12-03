@@ -35,6 +35,7 @@ object GamePackageResolver {
             .asSequence()
             .mapNotNull { info ->
                 val packageName = info.activityInfo?.packageName ?: return@mapNotNull null
+                if (packageName == context.packageName) return@mapNotNull null
                 val label = info.loadLabel(pm).toString()
                 packageName to label
             }
