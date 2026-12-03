@@ -3,6 +3,12 @@
 
     <queries>
         <package android:name="com.erolabs.kms.muvluvgg" />
+        <package android:name="jp.co.fanzagames.muvluv_ggx_app.mod" />
+        <package android:name="jp.co.fanzagames.muvluv_ggx_app" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

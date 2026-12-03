@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.gozuin.maze.accessibility.ClickAccessibilityService
 import com.gozuin.maze.data.AppSettings
+import com.gozuin.maze.data.GamePackageResolver
 import com.gozuin.maze.databinding.ActivityMainBinding
 import com.gozuin.maze.service.AutomationService
 import com.gozuin.maze.util.AutomationLog
@@ -103,11 +104,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openGame() {
-        val launchIntent = packageManager.getLaunchIntentForPackage(GAME_PACKAGE)
+        val gamePackage = GamePackageResolver.findLaunchablePackage(this)
+        val launchIntent = gamePackage?.let(packageManager::getLaunchIntentForPackage)
         if (launchIntent == null) {
-            Toast.makeText(this, "未安装游戏 $GAME_PACKAGE", Toast.LENGTH_LONG).show()
-            AutomationLog.add("未找到游戏包 $GAME_PACKAGE")
+            Toast.makeText(this, "未找到可启动的少女庭园游戏", Toast.LENGTH_LONG).show()
+            AutomationLog.add("未找到可启动的少女庭园游戏")
         } else {
+            AutomationLog.add("打开游戏包 $gamePackage")
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(launchIntent)
         }
@@ -166,7 +169,8 @@ class MainActivity : AppCompatActivity() {
     private fun buildStatus(): String {
         val a11y = if (isAccessibilityEnabled()) "无障碍已开启" else "无障碍未开启"
         val service = if (ClickAccessibilityService.instance != null) "点击服务已连接" else "点击服务未连接"
-        return "$a11y · $service\n游戏包: $GAME_PACKAGE"
+        val gamePackage = GamePackageResolver.findLaunchablePackage(this) ?: "未找到"
+        return "$a11y · $service\n游戏包: $gamePackage"
     }
 
     private fun isAccessibilityEnabled(): Boolean {
@@ -179,8 +183,5 @@ class MainActivity : AppCompatActivity() {
         return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 
-    private companion object {
-        const val GAME_PACKAGE = "com.erolabs.kms.muvluvgg"
-    }
 }
 
