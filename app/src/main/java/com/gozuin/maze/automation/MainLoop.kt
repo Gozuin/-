@@ -31,6 +31,7 @@ class MainLoop(
     private val appContext = context.applicationContext
     private val ocrService = OcrService()
     private val enhancement = EnhancementAssistant(appContext, frameStore, ocrService, repository)
+    private val mainline = MainlineLoop(appContext, repository, ocrService, battleSignal)
     private val random = Random(System.currentTimeMillis())
     private var rollbackPending = true
     private var lastProgressAt = System.currentTimeMillis()
@@ -53,7 +54,13 @@ class MainLoop(
                 continue
             }
             val startedAt = System.currentTimeMillis()
-            val acted = runCatching { step(bitmap) }
+            val acted = runCatching {
+                if (AppSettings.module(appContext) == AppSettings.MODULE_MAINLINE) {
+                    mainline.step(bitmap)
+                } else {
+                    step(bitmap)
+                }
+            }
                 .onFailure { AutomationLog.add("本轮异常: ${it.message}") }
                 .getOrDefault(false)
             val elapsed = System.currentTimeMillis() - startedAt

@@ -90,6 +90,22 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
+        android:text="任务模块"
+        android:textColor="#111827"
+        android:textSize="13sp" />
+
+    <Spinner
+        android:id="@+id/spinnerModule"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#F3F4F6"
+        android:backgroundTint="#4B5563"
+        android:textColor="#111827" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
         android:text="强化目标（按顺序执行）"
         android:textColor="#111827"
         android:textSize="13sp" />

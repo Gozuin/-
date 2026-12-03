@@ -137,6 +137,16 @@ class MainActivity : AppCompatActivity() {
             if (AppSettings.mode(this) == AppSettings.MODE_PUSH) 1 else 0
         )
 
+        val moduleAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            listOf("迷宫循环", "主线自动推进")
+        )
+        binding.spinnerModule.adapter = moduleAdapter
+        binding.spinnerModule.setSelection(
+            if (AppSettings.module(this) == AppSettings.MODULE_MAINLINE) 1 else 0
+        )
+
         val selected = AppSettings.selectedIds(this)
         val spinners = listOf(binding.spinnerTarget1, binding.spinnerTarget2, binding.spinnerTarget3)
         spinners.forEachIndexed { index, spinner ->
@@ -160,6 +170,14 @@ class MainActivity : AppCompatActivity() {
                 AppSettings.MODE_PUSH
             } else {
                 AppSettings.MODE_LOOP
+            }
+        )
+        AppSettings.saveModule(
+            this,
+            if (binding.spinnerModule.selectedItemPosition == 1) {
+                AppSettings.MODULE_MAINLINE
+            } else {
+                AppSettings.MODULE_MAZE
             }
         )
         Toast.makeText(this, "设置已保存", Toast.LENGTH_SHORT).show()

@@ -51,6 +51,9 @@ class ClickAccessibilityService : AccessibilityService() {
         return dispatchGesture(gesture, null, null)
     }
 
+    fun activePackageName(): String? =
+        rootInActiveWindow?.packageName?.toString()
+
     private fun clickNodeOrParent(node: AccessibilityNodeInfo) {
         var current: AccessibilityNodeInfo? = node
         while (current != null) {

@@ -16,9 +16,12 @@ object AppSettings {
     private const val KEY_SLOT_2 = "enhance_slot_2"
     private const val KEY_SLOT_3 = "enhance_slot_3"
     private const val KEY_MODE = "run_mode"
+    private const val KEY_MODULE = "task_module"
 
     const val MODE_LOOP = "loop"
     const val MODE_PUSH = "push"
+    const val MODULE_MAZE = "maze"
+    const val MODULE_MAINLINE = "mainline"
 
     val targets: List<EnhanceTarget> = buildList {
         val equipmentSubs = listOf("物理型", "EN型", "敏捷型")
@@ -93,6 +96,16 @@ object AppSettings {
     fun saveMode(context: Context, mode: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_MODE, mode)
+            .apply()
+    }
+
+    fun module(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_MODULE, MODULE_MAZE) ?: MODULE_MAZE
+
+    fun saveModule(context: Context, module: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_MODULE, module)
             .apply()
     }
 }
